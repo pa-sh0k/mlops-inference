@@ -1,0 +1,7 @@
+# Development and test tools; never installed into the image.
+-c requirements.txt
+pytest
+hypothesis
+httpx
+ruff
+grpcio-tools

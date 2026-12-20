@@ -1,0 +1,6 @@
+# Runtime dependencies (top level). Compile with `make lock`.
+fastapi
+uvicorn
+onnx
+safetensors
+grpcio

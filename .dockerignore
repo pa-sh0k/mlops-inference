@@ -1,0 +1,7 @@
+# Only what the image build needs; everything else stays out of the context
+# (tests, docs, loadtest, k8s, .git, virtualenvs, local model downloads).
+*
+!requirements.txt
+!src/oip_server/
+**/__pycache__
+**/*.py[cod]

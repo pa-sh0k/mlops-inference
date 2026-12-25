@@ -1,5 +1,6 @@
 # Development and test tools; never installed into the image.
 -c requirements.txt
+jsonschema
 pytest
 hypothesis
 httpx2

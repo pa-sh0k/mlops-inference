@@ -4,6 +4,10 @@ anyio==4.16.0
     # via
     #   -c requirements.txt
     #   httpx2
+attrs==26.1.0
+    # via
+    #   jsonschema
+    #   referencing
 grpcio==1.86.1
     # via
     #   -c requirements.txt
@@ -27,6 +31,10 @@ idna==3.22
     #   httpx2
 iniconfig==2.3.1
     # via pytest
+jsonschema==4.26.0
+    # via -r requirements-dev.in
+jsonschema-specifications==2025.9.1
+    # via jsonschema
 packaging==26.4
     # via pytest
 pluggy==1.7.0
@@ -39,6 +47,14 @@ pygments==2.21.0
     # via pytest
 pytest==9.2.0
     # via -r requirements-dev.in
+referencing==0.37.0
+    # via
+    #   jsonschema
+    #   jsonschema-specifications
+rpds-py==2026.12.2
+    # via
+    #   jsonschema
+    #   referencing
 ruff==0.17.8
     # via -r requirements-dev.in
 sortedcontainers==2.4.0
@@ -53,3 +69,4 @@ typing-extensions==4.16.0
     #   anyio
     #   grpcio
     #   httpx2
+    #   referencing

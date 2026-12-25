@@ -19,7 +19,9 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .codec import parse_json
 from .config import SERVER_NAME, Settings
-from .errors import InvalidRequest, PayloadTooLarge, ServiceError
+from .errors import PayloadTooLarge, ServiceError
+from .model import SIGNATURE
+from .openapi import build_openapi
 from .service import InferenceService
 
 log = logging.getLogger("oip_server")
@@ -31,23 +33,28 @@ def error_response(
     return JSONResponse({"error": message}, status_code=status, headers=headers)
 
 
+# An oversized upload is read and discarded up to this many times the limit before the
+# 413 is sent; closing earlier would reset the connection and hide the response.
+DRAIN_FACTOR = 8
+
+
 async def read_body(request: Request, limit: int) -> bytes:
     """Read the request body, refusing anything larger than ``limit`` bytes."""
     declared = request.headers.get("content-length")
-    if declared is not None:
-        try:
-            size = int(declared)
-        except ValueError:
-            raise InvalidRequest("invalid Content-Length header") from None
-        if size > limit:
-            raise PayloadTooLarge(f"request body is larger than {limit} bytes")
+    too_large = declared is not None and declared.isdecimal() and int(declared[:20]) > limit
     chunks: list[bytes] = []
     received = 0
     async for chunk in request.stream():
         received += len(chunk)
         if received > limit:
-            raise PayloadTooLarge(f"request body is larger than {limit} bytes")
-        chunks.append(chunk)
+            too_large = True
+            chunks.clear()
+        if received > limit * DRAIN_FACTOR:
+            break
+        if not too_large:
+            chunks.append(chunk)
+    if too_large:
+        raise PayloadTooLarge(f"request body is larger than {limit} bytes")
     return b"".join(chunks)
 
 
@@ -97,6 +104,9 @@ def create_app(
     )
     app.state.service = service
     app.state.settings = settings
+    # Replace the framework-derived schema with the exact hand-built one.
+    openapi_document = build_openapi(settings, SIGNATURE)
+    app.openapi = lambda: openapi_document
 
     # ---- error handling: one JSON shape for every failure ----------------------------
 
@@ -166,8 +176,9 @@ def create_app(
     # ---- inference ---------------------------------------------------------------------
 
     async def infer(request: Request, model_name: str, model_version: str | None) -> Any:
-        service.check_model(model_name, model_version)
+        # Consume the body first so that every answer leaves the connection reusable.
         body = await read_body(request, settings.max_body_bytes)
+        service.check_model(model_name, model_version)
         service.require_model()
         return JSONResponse(service.infer(parse_json(body)))
 

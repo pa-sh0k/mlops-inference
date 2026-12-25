@@ -71,6 +71,18 @@ class ModelSignature:
         return next((spec for spec in self.outputs if spec.name == name), None)
 
 
+# The signature the graph below exposes. It is fixed by the architecture, so the API
+# schema can be published before the weights are loaded; tests check that the loaded
+# graph reports exactly this.
+SIGNATURE = ModelSignature(
+    inputs=(TensorSpec(INPUT_NAME, "FP32", INPUT_SHAPE),),
+    outputs=(
+        TensorSpec("probabilities", "FP32", (1, NUM_CLASSES)),
+        TensorSpec("label", "INT64", (1,)),
+    ),
+)
+
+
 def load_weights(path: str | Path) -> dict[str, np.ndarray]:
     """Read and validate the six float32 tensors of the MLP."""
     try:

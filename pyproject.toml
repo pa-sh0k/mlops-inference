@@ -1,6 +1,6 @@
 [project]
 name = "oip-server"
-version = "1.0.0"
+version = "1.2.0"
 description = "Open Inference Protocol (v2) model server for the dacorvo/mnist-mlp digit classifier"
 readme = "README.md"
 license = "Apache-2.0"

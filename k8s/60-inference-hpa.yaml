@@ -1,0 +1,27 @@
+# Scales on CPU relative to the 50m request in the Deployment. Measured per Pod with two
+# replicas: about 3m idle (5%), 35m at 50 inference requests/s in total (70%), 53m at 100 (106%).
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: inference
+  labels:
+    app.kubernetes.io/part-of: mlops-inference
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: inference
+  minReplicas: 2
+  maxReplicas: 3
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 50
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 0
+    scaleDown:
+      stabilizationWindowSeconds: 30

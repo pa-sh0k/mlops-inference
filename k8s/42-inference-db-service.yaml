@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: inference-db
+  labels:
+    app.kubernetes.io/part-of: mlops-inference
+spec:
+  selector:
+    app: inference-db
+  ports:
+    - name: redis
+      port: 6379
+      targetPort: redis

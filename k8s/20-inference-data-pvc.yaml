@@ -1,0 +1,14 @@
+# Model storage: written once by the model-download Job, read by every inference Pod.
+# Uses the default StorageClass.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: inference-data
+  labels:
+    app.kubernetes.io/part-of: mlops-inference
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi

@@ -1,0 +1,81 @@
+# Feature database: Redis without persistence, seeded on every start.
+# To change the stored features of the demo entity:
+#   kubectl exec deploy/inference-db -- redis-cli COPY features:digit-3 features:demo REPLACE
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: inference-db
+  labels:
+    app.kubernetes.io/part-of: mlops-inference
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: inference-db
+  template:
+    metadata:
+      labels:
+        app: inference-db
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: redis
+          image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+          args: ["--requirepass", "$(REDISCLI_AUTH)", "--save", "", "--appendonly", "no"]
+          env:
+            # Used by the server argument above and by redis-cli inside the Pod.
+            - name: REDISCLI_AUTH
+              valueFrom:
+                secretKeyRef:
+                  name: inference-db
+                  key: password
+          ports:
+            - name: redis
+              containerPort: 6379
+          lifecycle:
+            postStart:
+              exec:
+                command: ["sh", "/seed/seed.sh"]
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "[ \"$(redis-cli EXISTS features:demo)\" = 1 ]"]
+            periodSeconds: 5
+            timeoutSeconds: 3
+          livenessProbe:
+            tcpSocket:
+              port: redis
+            periodSeconds: 10
+            timeoutSeconds: 3
+          resources:
+            requests:
+              cpu: 25m
+              memory: 32Mi
+            limits:
+              cpu: 250m
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: seed
+              mountPath: /seed
+              readOnly: true
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: seed
+          configMap:
+            name: inference-db-seed
+        - name: data
+          emptyDir: {}

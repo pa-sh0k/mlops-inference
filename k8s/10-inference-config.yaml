@@ -1,0 +1,16 @@
+# Settings of the inference service. After a change, restart the Deployment:
+#   kubectl rollout restart deployment/inference
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: inference-config
+  labels:
+    app.kubernetes.io/part-of: mlops-inference
+data:
+  MODEL_NAME: mnist-mlp
+  MODEL_PATH: /models/mnist-mlp/model.safetensors
+  MODEL_URL: https://huggingface.co/dacorvo/mnist-mlp/resolve/7ed1e96d182395fd7380ea8495b9eb2364ce9dc1/model.safetensors
+  MODEL_SHA256: 59dfd2968fc0c60192c8e41ecff29f9271ec625684c9c3368ceae4166d089aec
+  WORKERS: "1"
+  FEATURE_DB_HOST: inference-db
+  FEATURE_DB_PORT: "6379"

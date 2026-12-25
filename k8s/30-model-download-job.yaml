@@ -1,0 +1,55 @@
+# Downloads the model onto the volume and verifies its checksum. Idempotent: if the file
+# is already there with the right checksum, nothing is downloaded.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: model-download
+  labels:
+    app.kubernetes.io/part-of: mlops-inference
+spec:
+  backoffLimit: 6
+  template:
+    metadata:
+      labels:
+        app: model-download
+    spec:
+      restartPolicy: OnFailure
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: download
+          image: ghcr.io/pa-sh0k/mlops-inference:1.1.0
+          command: ["python", "-m", "oip_server.fetch"]
+          args:
+            - --url=$(MODEL_URL)
+            - --sha256=$(MODEL_SHA256)
+            - --dest=$(MODEL_PATH)
+          envFrom:
+            - configMapRef:
+                name: inference-config
+          volumeMounts:
+            - name: models
+              mountPath: /models
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+      volumes:
+        - name: models
+          persistentVolumeClaim:
+            claimName: inference-data

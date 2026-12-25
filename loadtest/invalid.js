@@ -23,7 +23,7 @@ const load = {
   executor: 'constant-arrival-rate',
   rate,
   timeUnit: '1s',
-  duration: __ENV.DURATION || '45s',
+  duration: `${__ENV.DURATION || 45}s`,
   preAllocatedVUs: 50,
   maxVUs: 200,
 };

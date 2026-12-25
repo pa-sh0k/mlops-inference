@@ -3,7 +3,7 @@
 #
 #   loadtest/run.sh RESULT WORKERS SCRIPT [NAME=VALUE ...]
 #   loadtest/run.sh ramp-w4 4 ramp.js
-#   loadtest/run.sh steady-w4 4 rate.js RATE=3000 DURATION=3m
+#   loadtest/run.sh steady-w4 4 rate.js RATE=3000 DURATION=180
 #
 # k6 and the server share a private Docker network. Writes the k6 summary to
 # results/RESULT.json and `docker stats` samples of the server to results/RESULT.stats.csv.

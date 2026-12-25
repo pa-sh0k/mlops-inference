@@ -24,7 +24,7 @@ function load(share) {
     executor: 'constant-arrival-rate',
     rate: Math.round(Number(__ENV.RATE) * share),
     timeUnit: '1s',
-    duration: __ENV.DURATION || '45s',
+    duration: `${__ENV.DURATION || 45}s`,
     preAllocatedVUs: 40,
     maxVUs: 150,
   };

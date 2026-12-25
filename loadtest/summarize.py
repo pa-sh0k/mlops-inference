@@ -33,7 +33,8 @@ def server_usage(name: str) -> str:
 def main() -> None:
     for path in sorted(RESULTS.glob("*.json")):
         name = path.stem
-        metrics = {k: v["values"] for k, v in json.loads(path.read_text())["metrics"].items()}
+        summary = json.loads(path.read_text())
+        metrics = {k: v["values"] for k, v in summary["metrics"].items()}
         duration, failed = metrics["http_req_duration"], metrics["http_req_failed"]
         checks, requests = metrics["checks"], metrics["http_reqs"]
         dropped = metrics.get("dropped_iterations", {}).get("count", 0)
@@ -49,7 +50,7 @@ def main() -> None:
         for key in sorted(steps, key=lambda k: [int(n) for n in re.findall(r"\d+", k)] or [0]):
             scenario = key.split(":", 1)[1].rstrip("}")
             count = metrics.get(f"http_reqs{{scenario:{scenario}}}", {}).get("count")
-            seconds = json.loads(path.read_text()).get("step_seconds")
+            seconds = summary.get("scenario_seconds", {}).get(scenario, summary.get("step_seconds"))
             rps = f"{count / seconds:.0f}" if count and seconds else "-"
             print(f"| {scenario} | {count or '-'} | {rps} | {latency(metrics[key])} |")
         print(f"| all | {requests['count']} | {requests['rate']:.0f} | {latency(duration)} |")

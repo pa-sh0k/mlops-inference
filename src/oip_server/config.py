@@ -6,7 +6,7 @@ import math
 import os
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import DEFAULT_VERSION
@@ -95,6 +95,10 @@ class Settings:
     log_level: str = "info"
     access_log: bool = False
     load_interval: float = 1.0
+    feature_db_host: str | None = None
+    feature_db_port: int = 6379
+    feature_db_username: str | None = None
+    feature_db_password: str | None = field(default=None, repr=False)
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> Settings:
@@ -117,6 +121,10 @@ class Settings:
             max_body_bytes=_int(env, "MAX_BODY_BYTES", DEFAULT_MAX_BODY_BYTES, 1024, 1 << 30),
             log_level=log_level,
             access_log=_bool(env, "ACCESS_LOG", False),
+            feature_db_host=_get(env, "FEATURE_DB_HOST"),
+            feature_db_port=_int(env, "FEATURE_DB_PORT", 6379, 1, 65535),
+            feature_db_username=_get(env, "FEATURE_DB_USERNAME"),
+            feature_db_password=env.get("FEATURE_DB_PASSWORD") or None,
         )
         if settings.grpc_port is not None and settings.grpc_port == settings.http_port:
             raise ConfigError("GRPC_PORT must differ from the HTTP port")

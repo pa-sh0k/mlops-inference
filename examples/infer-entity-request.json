@@ -1,0 +1,11 @@
+{
+  "id": "entity-demo",
+  "inputs": [
+    {
+      "name": "entity_id",
+      "datatype": "BYTES",
+      "shape": [1],
+      "data": ["demo"]
+    }
+  ]
+}

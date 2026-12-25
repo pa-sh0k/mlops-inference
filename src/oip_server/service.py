@@ -11,6 +11,7 @@ from typing import Any
 from .codec import decode_request, encode_outputs, encode_response
 from .config import SERVER_NAME, Settings
 from .errors import NotFound, Unavailable, preview
+from .features import FeatureStore
 from .model import Model, ModelLoadError, load_model
 
 log = logging.getLogger("oip_server")
@@ -21,6 +22,7 @@ class InferenceService:
         self.settings = settings
         self._loader = loader
         self.model: Model | None = None
+        self.feature_store = FeatureStore.from_settings(settings)
 
     # ---- loading -----------------------------------------------------------------------
 
@@ -100,14 +102,24 @@ class InferenceService:
             }
         ]
 
-    def infer(self, payload: Any) -> dict[str, Any]:
+    async def infer(self, payload: Any) -> dict[str, Any]:
         """Validate a parsed JSON request, run the model and build the JSON response."""
         model = self.require_model()
-        request = decode_request(payload, model.signature)
-        results = model.run(request.inputs[model.signature.inputs[0].name])
+        request = decode_request(
+            payload, model.signature, allow_entity=self.feature_store is not None
+        )
+        spec = model.signature.inputs[0]
+        parameters = None
+        if request.entity_id is None:
+            image = request.inputs[spec.name]
+        else:
+            image = await self.feature_store.features(request.entity_id, spec)
+            parameters = {"entity_id": request.entity_id}
+        results = model.run(image)
         return encode_response(
             model_name=self.settings.model_name,
             model_version=self.settings.model_version,
             request_id=request.id,
             outputs=encode_outputs(results, request.outputs, model.signature),
+            parameters=parameters,
         )

@@ -42,6 +42,10 @@ class Unavailable(ServiceError):
     grpc_code = "UNAVAILABLE"
 
 
+class FeatureStoreError(ServiceError):
+    """The feature store answered, but the stored value cannot be used."""
+
+
 def preview(value: object, limit: int = 40) -> str:
     """A short, printable rendering of client-supplied data for error messages."""
     text = repr(value)

@@ -23,6 +23,10 @@ from .model import ModelSignature, TensorSpec
 MAX_INT_DIGITS = 300
 
 
+# Alternative input when a feature store is configured: the server looks the tensor up.
+ENTITY_INPUT = TensorSpec("entity_id", "BYTES", (1,))
+
+
 class JsonBigInt(float):
     """A JSON integer literal too long to parse as int; holds its float value (maybe inf)."""
 
@@ -86,9 +90,12 @@ def check_parameters(value: Any, where: str) -> dict[str, Any]:
 
 @dataclass(frozen=True)
 class InferenceRequest:
+    """A validated request: either input tensors or the id of an entity with stored features."""
+
     id: str
     inputs: dict[str, np.ndarray]
     outputs: tuple[str, ...]
+    entity_id: str | None = None
 
 
 def _field(obj: dict[str, Any], name: str, where: str) -> Any:
@@ -134,17 +141,17 @@ def decode_tensor_data(data: Any, spec: TensorSpec, where: str) -> np.ndarray:
     return array.reshape(spec.shape)
 
 
-def _decode_input(tensor: Any, index: int, signature: ModelSignature) -> tuple[str, np.ndarray]:
+def _decode_input(tensor: Any, index: int, specs: tuple[TensorSpec, ...]) -> tuple[str, Any]:
     where = f"inputs[{index}]"
     if type(tensor) is not dict:
         raise InvalidRequest(f"{where} must be a JSON object")
     name = _field(tensor, "name", where)
     if type(name) is not str:
         raise InvalidRequest(f"{where}.name must be a string")
-    spec = next((s for s in signature.inputs if s.name == name), None)
+    spec = next((s for s in specs if s.name == name), None)
     if spec is None:
-        expected = ", ".join(f"'{s.name}'" for s in signature.inputs)
-        raise InvalidRequest(f"unknown input {preview(name)}; the model expects {expected}")
+        expected = " or ".join(f"'{s.name}'" for s in specs)
+        raise InvalidRequest(f"unknown input {preview(name)}; expected {expected}")
     where = f"input '{spec.name}'"
 
     datatype = _field(tensor, "datatype", where)
@@ -170,6 +177,10 @@ def _decode_input(tensor: Any, index: int, signature: ModelSignature) -> tuple[s
             raise InvalidRequest("binary tensor data is not supported; send JSON 'data'")
 
     data = _field(tensor, "data", where)
+    if spec is ENTITY_INPUT:
+        if type(data) is not list or len(data) != 1 or not is_utf8_string(data[0]):
+            raise InvalidRequest(f"{where}.data must be an array with one string")
+        return spec.name, data[0]
     return spec.name, decode_tensor_data(data, spec, where)
 
 
@@ -204,8 +215,14 @@ def _decode_outputs(value: Any, signature: ModelSignature) -> tuple[str, ...]:
     return select_outputs(requested, signature)
 
 
-def decode_request(payload: Any, signature: ModelSignature) -> InferenceRequest:
-    """Validate a parsed JSON inference request against the model signature."""
+def decode_request(
+    payload: Any, signature: ModelSignature, *, allow_entity: bool = False
+) -> InferenceRequest:
+    """Validate a parsed JSON inference request against the model signature.
+
+    With ``allow_entity`` a single ``entity_id`` input is accepted in place of the
+    model inputs.
+    """
     if type(payload) is not dict:
         raise InvalidRequest("request body must be a JSON object")
 
@@ -224,15 +241,17 @@ def decode_request(payload: Any, signature: ModelSignature) -> InferenceRequest:
         raise InvalidRequest("'inputs' must be an array")
     if len(inputs) != len(signature.inputs):
         raise InvalidRequest(f"expected {len(signature.inputs)} input tensor(s), got {len(inputs)}")
-    decoded: dict[str, np.ndarray] = {}
+    decoded: dict[str, Any] = {}
+    specs = (*signature.inputs, ENTITY_INPUT) if allow_entity else signature.inputs
     for index, tensor in enumerate(inputs):
-        name, array = _decode_input(tensor, index, signature)
+        name, array = _decode_input(tensor, index, specs)
         if name in decoded:
             raise InvalidRequest(f"input '{name}' is given more than once")
         decoded[name] = array
 
     outputs = _decode_outputs(payload.get("outputs", []), signature)
-    return InferenceRequest(id=request_id, inputs=decoded, outputs=outputs)
+    entity_id = decoded.pop(ENTITY_INPUT.name, None)
+    return InferenceRequest(id=request_id, inputs=decoded, outputs=outputs, entity_id=entity_id)
 
 
 def encode_outputs(
@@ -259,10 +278,10 @@ def encode_response(
     model_version: str,
     request_id: str,
     outputs: list[dict[str, Any]],
+    parameters: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    return {
-        "model_name": model_name,
-        "model_version": model_version,
-        "id": request_id,
-        "outputs": outputs,
-    }
+    response = {"model_name": model_name, "model_version": model_version, "id": request_id}
+    if parameters is not None:
+        response["parameters"] = parameters
+    response["outputs"] = outputs
+    return response

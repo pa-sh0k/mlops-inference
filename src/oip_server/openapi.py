@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from .codec import ENTITY_INPUT
 from .config import SERVER_NAME, Settings
 from .model import ModelSignature, TensorSpec
 
@@ -27,9 +28,10 @@ def _json(schema: dict[str, Any], description: str) -> dict[str, Any]:
 def _errors(*statuses: int) -> dict[str, Any]:
     descriptions = {
         400: "Invalid request (malformed JSON or a tensor that does not match the signature)",
-        404: "Unknown model or model version",
+        404: "Unknown model or model version (or entity, for feature store requests)",
         413: "Request body too large",
-        503: "Model not loaded yet",
+        500: "The stored features of the entity are malformed",
+        503: "Model not loaded yet (or the feature store is unavailable)",
     }
     return {str(s): _json(_ref("Error"), descriptions[s]) for s in statuses}
 
@@ -81,6 +83,18 @@ def _input_schema(spec: TensorSpec) -> dict[str, Any]:
     }
 
 
+def _entity_schema() -> dict[str, Any]:
+    schema = _input_schema(ENTITY_INPUT)
+    schema["properties"]["data"] = {
+        "description": "Entity whose stored features are used as the model input.",
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 1,
+        "items": {"type": "string"},
+    }
+    return schema
+
+
 def _outputs_schema(signature: ModelSignature) -> dict[str, Any]:
     names = [spec.name for spec in signature.outputs]
     item = {
@@ -118,6 +132,11 @@ def _example_image() -> list[int]:
 
 def build_openapi(settings: Settings, signature: ModelSignature) -> dict[str, Any]:
     (spec,) = signature.inputs
+    input_schema = _input_schema(spec)
+    infer_errors = [400, 404, 413, 503]
+    if settings.feature_db_host is not None:
+        input_schema = {"oneOf": [input_schema, _entity_schema()]}
+        infer_errors.append(500)
     model_name = {
         "name": "model_name",
         "in": "path",
@@ -159,7 +178,7 @@ def build_openapi(settings: Settings, signature: ModelSignature) -> dict[str, An
                 "requestBody": infer_body,
                 "responses": {
                     "200": _json(_ref("InferenceResponse"), "Inference result"),
-                    **_errors(400, 404, 413, 503),
+                    **_errors(*infer_errors),
                 },
             }
         }
@@ -315,7 +334,7 @@ def build_openapi(settings: Settings, signature: ModelSignature) -> dict[str, An
                     "type": "array",
                     "minItems": 1,
                     "maxItems": 1,
-                    "items": _input_schema(spec),
+                    "items": input_schema,
                 },
                 "outputs": _outputs_schema(signature),
             },

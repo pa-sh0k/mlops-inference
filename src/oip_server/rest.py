@@ -180,7 +180,7 @@ def create_app(
         body = await read_body(request, settings.max_body_bytes)
         service.check_model(model_name, model_version)
         service.require_model()
-        return JSONResponse(service.infer(parse_json(body)))
+        return JSONResponse(await service.infer(parse_json(body)))
 
     @app.post("/v2/models/{model_name}/infer", tags=["inference"])
     async def model_infer(model_name: str, request: Request) -> JSONResponse:

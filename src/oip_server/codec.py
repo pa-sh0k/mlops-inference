@@ -173,8 +173,21 @@ def _decode_input(tensor: Any, index: int, signature: ModelSignature) -> tuple[s
     return spec.name, decode_tensor_data(data, spec, where)
 
 
+def select_outputs(requested: list[str], signature: ModelSignature) -> tuple[str, ...]:
+    """Resolve requested output names (none means all) into model order."""
+    known = tuple(spec.name for spec in signature.outputs)
+    seen: set[str] = set()
+    for name in requested:
+        if name not in known:
+            names = ", ".join(f"'{n}'" for n in known)
+            raise InvalidRequest(f"unknown output {preview(name)}; the model produces {names}")
+        if name in seen:
+            raise InvalidRequest(f"output '{name}' is requested more than once")
+        seen.add(name)
+    return tuple(name for name in known if name in seen) if seen else known
+
+
 def _decode_outputs(value: Any, signature: ModelSignature) -> tuple[str, ...]:
-    all_names = tuple(spec.name for spec in signature.outputs)
     if type(value) is not list:
         raise InvalidRequest("'outputs' must be an array")
     requested: list[str] = []
@@ -185,18 +198,10 @@ def _decode_outputs(value: Any, signature: ModelSignature) -> tuple[str, ...]:
         name = _field(item, "name", where)
         if type(name) is not str:
             raise InvalidRequest(f"{where}.name must be a string")
-        if name not in all_names:
-            known = ", ".join(f"'{n}'" for n in all_names)
-            raise InvalidRequest(f"unknown output {preview(name)}; the model produces {known}")
-        if name in requested:
-            raise InvalidRequest(f"output '{name}' is requested more than once")
         if "parameters" in item:
             check_parameters(item["parameters"], f"{where}.parameters")
         requested.append(name)
-    if not requested:
-        return all_names
-    # Answer in model order regardless of request order.
-    return tuple(name for name in all_names if name in requested)
+    return select_outputs(requested, signature)
 
 
 def decode_request(payload: Any, signature: ModelSignature) -> InferenceRequest:
@@ -226,11 +231,7 @@ def decode_request(payload: Any, signature: ModelSignature) -> InferenceRequest:
             raise InvalidRequest(f"input '{name}' is given more than once")
         decoded[name] = array
 
-    outputs = (
-        _decode_outputs(payload["outputs"], signature)
-        if "outputs" in payload
-        else tuple(spec.name for spec in signature.outputs)
-    )
+    outputs = _decode_outputs(payload.get("outputs", []), signature)
     return InferenceRequest(id=request_id, inputs=decoded, outputs=outputs)
 
 

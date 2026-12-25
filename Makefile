@@ -8,7 +8,7 @@ MODEL_URL := https://huggingface.co/dacorvo/mnist-mlp/resolve/7ed1e96d182395fd73
 MODEL_SHA256 := 59dfd2968fc0c60192c8e41ecff29f9271ec625684c9c3368ceae4166d089aec
 LOCAL_MODEL := model/model.safetensors
 
-.PHONY: venv lock lint format test model serve build run smoke fuzz
+.PHONY: venv lock proto lint format test model serve build run smoke fuzz
 
 venv:
 	uv venv --python 3.12
@@ -21,6 +21,14 @@ lock:
 		--only-binary :all: --generate-hashes requirements.in -o requirements.txt
 	uv pip compile --python-version 3.12 requirements-dev.in -o requirements-dev.txt
 	sed -n 's/^\([A-Za-z0-9._-]*\)==.*/\1/p' requirements.txt > scripts/sbom-allowlist.txt
+
+# Regenerate the committed gRPC stubs from the vendored protocol definition.
+proto:
+	$(PYTHON) -m grpc_tools.protoc -I proto --python_out=src/oip_server/pb \
+		--grpc_python_out=src/oip_server/pb proto/open_inference_grpc.proto
+	sed -i.bak 's/^import open_inference_grpc_pb2/from . import open_inference_grpc_pb2/' \
+		src/oip_server/pb/open_inference_grpc_pb2_grpc.py
+	rm src/oip_server/pb/*.bak
 
 lint:
 	$(PYTHON) -m ruff check .

@@ -1,0 +1,41 @@
+# Description of this submission for an automatic checker.
+#
+# No template was available, so every key below is an assumption about what a checker
+# needs; the comment next to it says what the value means.
+
+# assumed: protocol of the inference API ("http" = Open Inference Protocol v2 over REST)
+transport: http
+# assumed: port of the Service "inference" and of the container
+port: 8080
+# assumed: name of the model in /v2/models/{name}; the same as MODEL_NAME in the ConfigMap
+model: mnist-mlp
+# assumed: directory to pass to `kubectl apply -f`
+manifests: k8s
+# assumed: body for POST /v2/models/{model}/infer, path from the repository root
+request: examples/infer-request.json
+# assumed: value of the output "label" that this request must return
+expected_label: 7
+
+# assumed: bonus "update and rollback": another version of the image for `kubectl set image`
+update:
+  image: ghcr.io/pa-sh0k/mlops-inference:1.2.0
+
+# assumed: bonus "autoscaling": a HorizontalPodAutoscaler is part of the manifests
+hpa:
+  enabled: true
+  name: inference
+  min_replicas: 2
+  max_replicas: 3
+
+# assumed: bonus "feature database": the request names an entity, the service reads its features
+features:
+  # request body that refers to the entity
+  request: examples/infer-entity-request.json
+  # entity id in that request and the database key with its features
+  entity: demo
+  key: features:demo
+  # command that changes the stored features (label 7 before, label 3 after);
+  # add -n NAMESPACE if the manifests are not applied to the current one
+  update_command: kubectl exec deployment/inference-db -- redis-cli COPY features:digit-3 features:demo REPLACE
+  label_before: 7
+  label_after: 3

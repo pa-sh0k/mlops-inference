@@ -102,6 +102,9 @@ gRPC-сервис `inference.GRPCInferenceService` (`proto/open_inference_grpc.p
 | `MAX_BODY_BYTES` | `8388608` | предельный размер тела запроса |
 | `LOG_LEVEL` | `info` | уровень логирования |
 | `ACCESS_LOG` | `false` | журнал запросов |
+| `FEATURE_DB_HOST` | не задан | адрес базы признаков; без него запросы по `entity_id` выключены |
+| `FEATURE_DB_PORT` | `6379` | порт базы признаков |
+| `FEATURE_DB_USERNAME`, `FEATURE_DB_PASSWORD` | не заданы | доступ к базе признаков |
 
 ## CI/CD
 
@@ -112,6 +115,12 @@ gRPC-сервис `inference.GRPCInferenceService` (`proto/open_inference_grpc.p
    `scripts/fuzz.py`, контроль размера, сверка SBOM (syft) со списком разрешённых пакетов;
 3. **publish**: сборка под amd64 и arm64 и публикация в GHCR вместе с SBOM.
 
+| Версия | Что в ней |
+|---|---|
+| `1.0.0` | сервис инференса (REST и gRPC) |
+| `1.1.0` | добавлены запросы по `entity_id` из базы признаков; используется в `k8s/` |
+| `1.2.0` | тот же код, новая версия для проверки обновления и отката |
+
 Тег `vX.Y.Z` публикует образы `X.Y.Z`, `X.Y` и `latest`, а версия попадает в метаданные
 сервиса. Push в `main` обновляет тег `edge`.
 
@@ -121,6 +130,123 @@ gRPC-сервис `inference.GRPCInferenceService` (`proto/open_inference_grpc.p
 ## Нагрузочное тестирование
 
 Отчёт: [docs/load-testing.md](docs/load-testing.md).
+
+## Kubernetes
+
+Каталог `k8s/` содержит всё для запуска сервиса в кластере:
+
+| Файл | Что создаёт |
+|---|---|
+| `10-inference-config.yaml` | ConfigMap `inference-config`: имя модели, путь, адрес и sha256 весов |
+| `11-inference-db-secret.yaml` | Secret `inference-db`: логин и пароль базы признаков (**только тестовые значения**) |
+| `20-inference-data-pvc.yaml` | PVC `inference-data` для файла модели |
+| `30-model-download-job.yaml` | Job `model-download`: скачивает модель и проверяет sha256 |
+| `40-`, `41-`, `42-inference-db-*.yaml` | база признаков Redis с начальными данными и её Service |
+| `50-inference-deployment.yaml` | Deployment `inference`: 2 реплики, пробы, лимиты, том только для чтения |
+| `51-inference-service.yaml` | Service `inference` (ClusterIP, порт 8080) |
+| `60-inference-hpa.yaml` | HPA `inference`: от 2 до 3 реплик по загрузке CPU |
+
+Нужны Docker, [kind](https://kind.sigs.k8s.io/) и `kubectl`. Создать локальный кластер `mlops`
+с metrics-server (скрипт переключает текущий контекст `kubectl` на `kind-mlops`):
+
+```bash
+scripts/kind-up.sh
+```
+
+Развернуть сервис и дождаться готовности:
+
+```bash
+kubectl apply -f k8s/
+```
+
+```bash
+kubectl rollout status deployment/inference --timeout=180s
+```
+
+Пока Job не скачал модель, Pod'ы работают, но не готовы (`/v2/health/ready` отвечает 503).
+Когда файл появляется на томе, они становятся готовыми сами, без перезапуска.
+
+Открыть доступ к сервису:
+
+```bash
+kubectl port-forward svc/inference 8080:8080
+```
+
+и во втором терминале выполнить запрос (ожидаемый ответ: `label` = 7):
+
+```bash
+curl -X POST http://localhost:8080/v2/models/mnist-mlp/infer -H 'Content-Type: application/json' -d @examples/infer-request.json
+```
+
+### Конфигурация
+
+Имя модели хранится в ConfigMap. После изменения нужен перезапуск, новое имя появится в
+метаданных и в путях API:
+
+```bash
+kubectl patch configmap inference-config --type merge -p '{"data":{"MODEL_NAME":"digits"}}'
+```
+
+```bash
+kubectl rollout restart deployment/inference
+```
+
+### Обновление и откат
+
+Версия образа видна в метаданных модели (`versions`) и в `GET /v2`:
+
+```bash
+kubectl set image deployment/inference inference=ghcr.io/pa-sh0k/mlops-inference:1.2.0
+```
+
+```bash
+kubectl rollout undo deployment/inference
+```
+
+### База признаков
+
+Если задан `FEATURE_DB_HOST`, вместо тензора можно прислать идентификатор сущности. Сервис
+читает из Redis ключ `features:<id>` (массив из 784 чисел) и передаёт его модели:
+
+```bash
+curl -X POST http://localhost:8080/v2/models/mnist-mlp/infer -H 'Content-Type: application/json' -d @examples/infer-entity-request.json
+```
+
+Сначала сущность `demo` хранит цифру 7. После замены признаков тот же запрос вернёт 3:
+
+```bash
+kubectl exec deployment/inference-db -- redis-cli COPY features:digit-3 features:demo REPLACE
+```
+
+Неизвестная сущность даёт 404, недоступная база 503, испорченные данные в базе 500. Запросы с
+тензором от базы не зависят.
+
+### Автомасштабирование
+
+HPA держит от 2 до 3 реплик при целевой загрузке 50 % от запрошенных 50m CPU. Числа выбраны по
+замерам на двух репликах: без нагрузки Pod тратит около 3m (5 %), при 50 запросах в секунду на
+весь сервис около 35m (70 %), при 100 около 53m (106 %). На локальном кластере при 100 запросах
+в секунду третья реплика была готова через 31–32 с, а через 44–59 с после снятия нагрузки
+снова оставались две (два прогона).
+
+### Автоматическая проверка
+
+`scripts/verify-k8s.sh` разворачивает `k8s/` в отдельном временном namespace и проверяет всё
+перечисленное: реплики, DNS и Service, смену имени модели, том и Job, пробы, пересоздание
+Pod'а, обновление и откат, базу признаков, масштабирование 2 → 3 → 2 под нагрузкой.
+
+```bash
+scripts/verify-k8s.sh
+```
+
+Полный прогон занимает 2–3 минуты, больше половины времени уходит на масштабирование.
+Файл `check.yaml` описывает работу для автоматического проверяющего.
+
+Удалить кластер:
+
+```bash
+kind delete cluster --name mlops
+```
 
 ## Разработка
 
@@ -152,7 +278,8 @@ make smoke fuzz
 ```
 src/oip_server/   сервис: конфигурация, модель, проверка запросов, REST, gRPC
 tests/            модульные, API- и property-based-тесты
-scripts/          smoke-тест, фаззер, проверка SBOM, работа с MNIST
+scripts/          smoke-тест, фаззер, проверка SBOM, работа с MNIST, кластер kind и его проверка
+k8s/              манифесты Kubernetes
 loadtest/         сценарии k6 и сырые результаты
 examples/         пример запроса
 proto/            описание gRPC-протокола

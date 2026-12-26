@@ -137,7 +137,7 @@ gRPC-сервис `inference.GRPCInferenceService` (`proto/open_inference_grpc.p
 
 | Файл | Что создаёт |
 |---|---|
-| `10-inference-config.yaml` | ConfigMap `inference-config`: имя модели, путь, адрес и sha256 весов |
+| `10-inference-config.yaml` | ConfigMap `inference-config`: имя модели, путь, адрес и sha256 весов, параметры для проверяющей программы |
 | `11-inference-db-secret.yaml` | Secret `inference-db`: логин и пароль базы признаков (**только тестовые значения**) |
 | `20-inference-data-pvc.yaml` | PVC `inference-data` для файла модели |
 | `30-model-download-job.yaml` | Job `model-download`: скачивает модель и проверяет sha256 |
@@ -240,7 +240,29 @@ scripts/verify-k8s.sh
 ```
 
 Полный прогон занимает 2–3 минуты, больше половины времени уходит на масштабирование.
-Файл `check.yaml` описывает работу для автоматического проверяющего.
+
+Проверяющая программа курса (`hw2-check`) читает параметры из `check.yaml`:
+
+| Ключ | Значение |
+|---|---|
+| `transport`, `port` | `http` и порт Service `inference` |
+| `request` | пример запроса `examples/infer-request.json` |
+| `container` | контейнер с моделью в Deployment `inference` |
+| `updateImage` | второй образ для проверки обновления и отката |
+| `hpa` | в манифестах есть HPA `inference` |
+| `db` | проверка базы признаков: запрос, ключи Secret с учётными данными, команда, которая меняет признаки, и ожидаемый выход `label` до и после (7 и 3) |
+
+Запускать её нужно из корня репозитория. С флагом `-manifests` она сама применяет `k8s/` во
+временном namespace текущего кластера, с флагом `-no-upload` не отправляет результат и не
+расходует попытку:
+
+```bash
+./hw2-check -manifests -no-upload
+```
+
+Без `-manifests` программа проверяет уже развёрнутый сервис на его временной копии. Второй
+образ и описание проверки базы признаков она в этом режиме берёт из ключей `UPDATE_IMAGE` и
+`db.json` в ConfigMap `inference-config`.
 
 Удалить кластер:
 

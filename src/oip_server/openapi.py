@@ -373,7 +373,6 @@ def build_openapi(settings: Settings, signature: ModelSignature) -> dict[str, An
                 + ", ".join(f"`{s.name}` {s.datatype} {list(s.shape)}" for s in signature.outputs)
                 + '. Every error response is `{"error": "<message>"}`.'
             ),
-            "license": {"name": "Apache-2.0", "identifier": "Apache-2.0"},
         },
         "paths": paths,
         "components": {"schemas": schemas},

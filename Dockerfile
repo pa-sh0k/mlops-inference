@@ -38,8 +38,7 @@ LABEL org.opencontainers.image.title="mlops-inference" \
       org.opencontainers.image.description="Open Inference Protocol (KServe v2) server for the dacorvo/mnist-mlp digit classifier" \
       org.opencontainers.image.source="${SOURCE}" \
       org.opencontainers.image.revision="${REVISION}" \
-      org.opencontainers.image.version="${VERSION}" \
-      org.opencontainers.image.licenses="Apache-2.0"
+      org.opencontainers.image.version="${VERSION}"
 
 # Drop pip (and the wheels ensurepip bundles) from the base interpreter: the service
 # never installs anything at runtime.
